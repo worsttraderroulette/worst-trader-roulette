@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { toBlob, toPng } from "html-to-image";
 import { QRCodeSVG } from "qrcode.react";
 
-type Lang = "en" | "es";
+type Lang = "en" | "es" | "pt" | "fr";
 type Mode = "normal" | "degen" | "speedrun";
 type ModeStyle = {
   border: string;
@@ -78,6 +78,12 @@ const coins = [
 const directions = ["LONG", "SHORT"];
 
 const modeOrder: Mode[] = ["normal", "degen", "speedrun"];
+const languages: { code: Lang; label: string }[] = [
+  { code: "en", label: "EN" },
+  { code: "es", label: "ES" },
+  { code: "pt", label: "PT" },
+  { code: "fr", label: "FR" },
+];
 const shameFilters: ShameFilter[] = ["all", "winners", "losers", "liquidated"];
 
 const liveDegenMockEntries: LiveDegenEntry[] = [
@@ -229,6 +235,8 @@ const modeVisuals: Record<
     description: {
       en: "Bad ideas, survivable damage.",
       es: "Malas ideas, daño sobrevivible.",
+      pt: "Más ideias, dano sobrevivível.",
+      fr: "Mauvaises idées, dégâts survivables.",
     },
   },
   degen: {
@@ -237,6 +245,8 @@ const modeVisuals: Record<
     description: {
       en: "Higher leverage. Lower judgment.",
       es: "Más apalancamiento. Menos juicio.",
+      pt: "Mais alavancagem. Menos juízo.",
+      fr: "Plus de levier. Moins de jugement.",
     },
   },
   speedrun: {
@@ -245,6 +255,8 @@ const modeVisuals: Record<
     description: {
       en: "Account deletion any% run.",
       es: "Speedrun any% de borrar cuenta.",
+      pt: "Speedrun any% para apagar a conta.",
+      fr: "Speedrun any% pour effacer le compte.",
     },
   },
 };
@@ -340,6 +352,12 @@ const text = {
     liquidations: "Liquidations",
     favoriteLeverage: "Favorite leverage",
     roadmap: "Roadmap",
+    roadmapCore: "Roulette + share tools",
+    roadmapDonations: "Donations + QR",
+    roadmapHall: "Hall of Shame prototype",
+    roadmapLive: "Live Degens prototype",
+    roadmapHyperliquid: "Real Hyperliquid tracking",
+    roadmapScreenshots: "Screenshot uploads",
     disclaimer: "Parody game. Not financial advice. Leveraged trading can liquidate you. No crying in the casino.",
     copied: "Copied. Now go make terrible decisions.",
     inverseMode: "Inverse Guru Mode",
@@ -383,7 +401,7 @@ const text = {
     normal: "NORMAL",
     degen: "DEGEN",
     speedrun: "LIQUIDACIÓN",
-    shareX: "Twittearlo",
+    shareX: "Compartir en X",
     copy: "Copiar",
     image: "Imagen",
     copyImage: "Copiar imagen",
@@ -399,7 +417,7 @@ const text = {
     addressCopied: "Dirección copiada.",
     networkWarning: "Envía activos solo en la red correcta.",
     leaderboard: "Muro de la Vergüenza",
-    leaderboardText: "Entradas mock por ahora. La base de datos del daño emocional vendrá después.",
+    leaderboardText: "Entradas de ejemplo por ahora. La base de datos del daño emocional vendrá después.",
     hallEyebrow: "Desastres de la comunidad",
     hallSubtitle: "Ganancias, pérdidas y liquidaciones de traders lo bastante valientes para culpar a la ruleta.",
     all: "Todos",
@@ -411,7 +429,7 @@ const text = {
     liquidatedResult: "LIQUIDADO",
     pnl: "PnL",
     screenshot: "Captura",
-    screenshotPlaceholder: "Placeholder de captura",
+    screenshotPlaceholder: "Vista previa de captura",
     noScreenshot: "Sin captura. Muy conveniente.",
     upvote: "Votar",
     voted: "Votado",
@@ -422,10 +440,10 @@ const text = {
     submitSoonText: "Por ahora esto es solo frontend. La base de datos de la vergüenza sigue cargando baterías emocionales.",
     close: "Cerrar",
     live: "Degens en Directo",
-    liveText: "Preview frontend-only de tracking de wallets públicas, ranking PnL y desastres.",
+    liveText: "Vista previa frontend-only de seguimiento de wallets públicas, ranking PnL y desastres.",
     liveEyebrow: "Leaderboard Hyperliquid",
     liveNote: "El tracking de wallets públicas de Hyperliquid llegará pronto.",
-    liveLocalOnly: "Prototipo solamente. Las wallets enviadas se quedan en este navegador.",
+    liveLocalOnly: "Solo prototipo. Las wallets enviadas se quedan en este navegador.",
     displayName: "Nombre visible",
     walletAddress: "Dirección de wallet",
     submitWallet: "Enviar wallet pública",
@@ -440,13 +458,19 @@ const text = {
     liquidations: "Liquidaciones",
     favoriteLeverage: "Apalancamiento favorito",
     roadmap: "Roadmap",
+    roadmapCore: "Ruleta + herramientas para compartir",
+    roadmapDonations: "Donaciones + QR",
+    roadmapHall: "Prototipo del Muro de la Vergüenza",
+    roadmapLive: "Prototipo de Degens en Directo",
+    roadmapHyperliquid: "Tracking real de Hyperliquid",
+    roadmapScreenshots: "Subida de capturas",
     disclaimer: "Juego parodia. No es consejo financiero. El apalancamiento te puede liquidar. Prohibido llorar en el casino.",
     copied: "Copiado. Ahora ve a tomar decisiones horribles.",
     inverseMode: "Modo Gurú Inverso",
     trustWorstTrader: "Confiar en el peor trader",
     inverseWorstTrader: "Invertir al peor trader",
-    worstTraderPick: "Pick del Peor Trader",
-    inversePick: "Pick Inverso",
+    worstTraderPick: "Operación del Peor Trader",
+    inversePick: "Operación Inversa",
     inverseChaos: "Nadie sabe cuál perderá más rápido.",
     inversed: "INVERTIDO",
     original: "ORIGINAL",
@@ -467,6 +491,218 @@ const text = {
     footerDonations: "Donaciones",
     spinsToday: "Giros hoy",
     totalLiquidations: "Liquidaciones generadas",
+  },
+  pt: {
+    badge: "NÃO É CONSELHO FINANCEIRO",
+    title: "Worst Trader Roulette",
+    subtitle: "Uma roleta de trading paródica para degens que já ignoraram qualquer aviso sensato.",
+    spin: "GIRAR",
+    mainCta: "GIRAR A ROLETA DEGEN",
+    cursed: "Sua operação amaldiçoada",
+    tp: "TP",
+    sl: "SL",
+    confidence: "Confiança",
+    pain: "Nível de dor",
+    mode: "Modo de risco",
+    normal: "NORMAL",
+    degen: "DEGEN",
+    speedrun: "LIQUIDAÇÃO",
+    shareX: "Compartilhar no X",
+    copy: "Copiar",
+    image: "Imagem",
+    copyImage: "Copiar imagem",
+    donate: "Doar",
+    copiedImage: "Imagem copiada. Cole no X como um pôster de desastre.",
+    donations: "Doações Crypto",
+    donationsText:
+      "Se esta roleta te fizer ganhar dinheiro de alguma forma, considere alimentar o pior trader vivo.",
+    donationsOptional: "Totalmente opcional. Só para decisões ruins suspeitamente lucrativas.",
+    solanaHelper: "Envie apenas SOL ou tokens SPL da Solana.",
+    evmHelper: "Mesmo endereço para ETH, Base, Arbitrum e Polygon.",
+    copyAddress: "Copiar endereço completo",
+    addressCopied: "Endereço copiado.",
+    networkWarning: "Envie ativos somente na rede correta.",
+    leaderboard: "Hall da Vergonha",
+    leaderboardText: "Entradas mock por enquanto. O banco de dano emocional vem depois.",
+    hallEyebrow: "Desastres da comunidade",
+    hallSubtitle: "Ganhos, perdas e liquidações de traders corajosos o bastante para culpar a roleta.",
+    all: "Todos",
+    winners: "Vencedores",
+    losers: "Perdedores",
+    liquidated: "Liquidados",
+    win: "WIN",
+    loss: "LOSS",
+    liquidatedResult: "LIQUIDADO",
+    pnl: "PnL",
+    screenshot: "Captura",
+    screenshotPlaceholder: "Placeholder de captura",
+    noScreenshot: "Sem captura. Bem conveniente.",
+    upvote: "Votar",
+    voted: "Votado",
+    votes: "votos",
+    topLiquidations: "Top liquidações da semana",
+    submitScreenshot: "Enviar captura",
+    submitSoonTitle: "Uploads de capturas em breve",
+    submitSoonText: "Por enquanto é tudo frontend. O banco da vergonha ainda está carregando as baterias emocionais.",
+    close: "Fechar",
+    live: "Degens ao Vivo",
+    liveText: "Preview frontend-only de wallets públicas, ranking PnL e desastres.",
+    liveEyebrow: "Leaderboard Hyperliquid",
+    liveNote: "Tracking de wallets públicas da Hyperliquid em breve.",
+    liveLocalOnly: "Protótipo apenas. As wallets enviadas ficam neste navegador.",
+    displayName: "Nome público",
+    walletAddress: "Endereço da wallet",
+    submitWallet: "Enviar wallet pública",
+    walletSaved: "Wallet salva localmente. Fama pendente, risco eterno.",
+    biggestWinner: "Maior vencedor",
+    biggestLoser: "Maior perdedor",
+    mostLiquidated: "Mais liquidado",
+    mostDegenLeverage: "Maior alavancagem degen",
+    rank: "Rank",
+    name: "Nome",
+    wallet: "Wallet",
+    liquidations: "Liquidações",
+    favoriteLeverage: "Alavancagem favorita",
+    roadmap: "Roadmap",
+    roadmapCore: "Roleta + ferramentas de compartilhamento",
+    roadmapDonations: "Doações + QR",
+    roadmapHall: "Protótipo do Hall da Vergonha",
+    roadmapLive: "Protótipo de Degens ao Vivo",
+    roadmapHyperliquid: "Tracking real da Hyperliquid",
+    roadmapScreenshots: "Uploads de capturas",
+    disclaimer: "Jogo paródico. Não é conselho financeiro. Alavancagem pode te liquidar. Sem choro no cassino.",
+    copied: "Copiado. Agora vá tomar decisões horríveis.",
+    inverseMode: "Modo Guru Inverso",
+    trustWorstTrader: "Confiar no pior trader",
+    inverseWorstTrader: "Inverter o pior trader",
+    worstTraderPick: "Pick do Pior Trader",
+    inversePick: "Pick Inverso",
+    inverseChaos: "Ninguém sabe qual vai perder mais rápido.",
+    inversed: "INVERTIDO",
+    original: "ORIGINAL",
+    comingSoon: "Em breve",
+    futureExcuse: "Desculpa futura",
+    language: "Idioma",
+    howItWorks: "Como funciona",
+    how1: "Escolha o risco",
+    how2: "Gire a roleta",
+    how3: "Receba absurdo financeiro",
+    how4: "Faça o que quiser. A liquidação é sua.",
+    walletTitle: "Wallets de doação",
+    walletText: "SOL / ETH / XRP / USDT preparados para depois.",
+    imageSoon: "Gerador de imagem compartilhável em breve.",
+    footer: "Criado sem alpha, sem edge e sem vergonha nenhuma.",
+    footerX: "X / Twitter",
+    footerHall: "Hall da Vergonha",
+    footerDonations: "Doações",
+    spinsToday: "Giros hoje",
+    totalLiquidations: "Liquidações geradas",
+  },
+  fr: {
+    badge: "PAS UN CONSEIL FINANCIER",
+    title: "Worst Trader Roulette",
+    subtitle: "Une roulette de trading parodique pour degens qui ont déjà ignoré tous les avertissements raisonnables.",
+    spin: "TOURNER",
+    mainCta: "LANCER LA ROULETTE DEGEN",
+    cursed: "Ton trade maudit",
+    tp: "TP",
+    sl: "SL",
+    confidence: "Confiance",
+    pain: "Niveau de douleur",
+    mode: "Mode de risque",
+    normal: "NORMAL",
+    degen: "DEGEN",
+    speedrun: "LIQUIDATION",
+    shareX: "Partager sur X",
+    copy: "Copier",
+    image: "Image",
+    copyImage: "Copier l’image",
+    donate: "Donner",
+    copiedImage: "Image copiée. Colle-la sur X comme affiche de catastrophe.",
+    donations: "Dons Crypto",
+    donationsText:
+      "Si cette roulette te fait gagner de l’argent par miracle, pense à nourrir le pire trader vivant.",
+    donationsOptional: "Totalement optionnel. Seulement pour les mauvaises décisions bizarrement rentables.",
+    solanaHelper: "Envoie uniquement SOL ou des tokens SPL Solana.",
+    evmHelper: "Même adresse pour ETH, Base, Arbitrum et Polygon.",
+    copyAddress: "Copier l’adresse complète",
+    addressCopied: "Adresse copiée.",
+    networkWarning: "Envoie les actifs uniquement sur le bon réseau.",
+    leaderboard: "Hall de la Honte",
+    leaderboardText: "Entrées mock pour l’instant. La base de données du dégât émotionnel viendra plus tard.",
+    hallEyebrow: "Désastres de la communauté",
+    hallSubtitle: "Gains, pertes et liquidations de traders assez courageux pour accuser la roulette.",
+    all: "Tout",
+    winners: "Gagnants",
+    losers: "Perdants",
+    liquidated: "Liquidés",
+    win: "WIN",
+    loss: "LOSS",
+    liquidatedResult: "LIQUIDÉ",
+    pnl: "PnL",
+    screenshot: "Capture",
+    screenshotPlaceholder: "Placeholder de capture",
+    noScreenshot: "Pas de capture. Très pratique.",
+    upvote: "Voter",
+    voted: "Voté",
+    votes: "votes",
+    topLiquidations: "Top liquidations de la semaine",
+    submitScreenshot: "Envoyer une capture",
+    submitSoonTitle: "Uploads de captures bientôt disponibles",
+    submitSoonText: "Pour l’instant, tout est frontend-only. La base de la honte recharge encore ses batteries émotionnelles.",
+    close: "Fermer",
+    live: "Degens en Direct",
+    liveText: "Aperçu frontend-only du suivi de wallets publics, du classement PnL et des désastres.",
+    liveEyebrow: "Leaderboard Hyperliquid",
+    liveNote: "Le suivi des wallets publics Hyperliquid arrive bientôt.",
+    liveLocalOnly: "Prototype uniquement. Les wallets envoyés restent dans ce navigateur.",
+    displayName: "Nom public",
+    walletAddress: "Adresse du wallet",
+    submitWallet: "Envoyer ton wallet public",
+    walletSaved: "Wallet enregistré localement. Gloire en attente, risque éternel.",
+    biggestWinner: "Plus gros gagnant",
+    biggestLoser: "Plus gros perdant",
+    mostLiquidated: "Le plus liquidé",
+    mostDegenLeverage: "Levier le plus degen",
+    rank: "Rang",
+    name: "Nom",
+    wallet: "Wallet",
+    liquidations: "Liquidations",
+    favoriteLeverage: "Levier préféré",
+    roadmap: "Roadmap",
+    roadmapCore: "Roulette + outils de partage",
+    roadmapDonations: "Dons + QR",
+    roadmapHall: "Prototype du Hall de la Honte",
+    roadmapLive: "Prototype Degens en Direct",
+    roadmapHyperliquid: "Suivi Hyperliquid réel",
+    roadmapScreenshots: "Uploads de captures",
+    disclaimer: "Jeu parodique. Pas un conseil financier. Le levier peut te liquider. Pas de larmes au casino.",
+    copied: "Copié. Va maintenant prendre de très mauvaises décisions.",
+    inverseMode: "Mode Gourou Inversé",
+    trustWorstTrader: "Faire confiance au pire trader",
+    inverseWorstTrader: "Inverser le pire trader",
+    worstTraderPick: "Pick du Pire Trader",
+    inversePick: "Pick Inversé",
+    inverseChaos: "Personne ne sait lequel perdra le plus vite.",
+    inversed: "INVERSÉ",
+    original: "ORIGINAL",
+    comingSoon: "Bientôt",
+    futureExcuse: "Excuse future",
+    language: "Langue",
+    howItWorks: "Comment ça marche",
+    how1: "Choisis le risque",
+    how2: "Lance la roulette",
+    how3: "Reçois du nonsense financier",
+    how4: "Fais ce que tu veux. C’est ta liquidation.",
+    walletTitle: "Wallets de don",
+    walletText: "SOL / ETH / XRP / USDT prêts pour plus tard.",
+    imageSoon: "Générateur d’image partageable bientôt disponible.",
+    footer: "Construit sans alpha, sans edge et sans aucune honte.",
+    footerX: "X / Twitter",
+    footerHall: "Hall de la Honte",
+    footerDonations: "Dons",
+    spinsToday: "Tours aujourd’hui",
+    totalLiquidations: "Liquidations générées",
   },
 };
 
@@ -511,6 +747,46 @@ const phrases = {
     "La gestión de riesgo ha abandonado el edificio.",
     "El gráfico te odia personalmente.",
   ],
+  pt: [
+    "Sem alpha. Sem edge. Só vibes.",
+    "O pior trader vivo falou.",
+    "Se ganhar, foi skill. Se perder, manipulação.",
+    "Sua estratégia já era horrível mesmo.",
+    "O cassino está aberto. Sem choro.",
+    "Você abre posições mais rápido do que pensa nelas.",
+    "A análise técnica disse talvez. A aposta disse sim.",
+    "Isto não é sinal. É um pedido de ajuda.",
+    "Seu stop loss saiu do chat.",
+    "A gestão de risco foi desativada permanentemente.",
+    "O gráfico olhou para você e escolheu violência.",
+    "Parabéns, você descobriu estupidez aleatória.",
+    "Seu stop loss pediu uma ordem de restrição.",
+    "Você está a uma vela do desemprego.",
+    "Até o inverse Cramer tem medo desta operação.",
+    "Esta operação foi aprovada por 0 analistas e 14 bêbados.",
+    "A gestão de risco saiu do prédio.",
+    "O gráfico te odeia pessoalmente.",
+  ],
+  fr: [
+    "Pas d’alpha. Pas d’edge. Juste des vibes.",
+    "Le pire trader vivant a parlé.",
+    "Si ça gagne, c’est du skill. Si ça perd, manipulation.",
+    "Ta stratégie était déjà catastrophique.",
+    "Le casino est ouvert. Pas de larmes.",
+    "Tu ouvres des positions plus vite que tu ne réfléchis.",
+    "L’analyse technique a dit peut-être. Le pari a dit oui.",
+    "Ce n’est pas un signal. C’est un appel à l’aide.",
+    "Ton stop loss a quitté le chat.",
+    "La gestion du risque a été désactivée définitivement.",
+    "Le graphique t’a regardé et a choisi la violence.",
+    "Félicitations, tu as découvert la stupidité aléatoire.",
+    "Ton stop loss a demandé une ordonnance d’éloignement.",
+    "Tu es à une bougie du chômage.",
+    "Même inverse Cramer a peur de ce trade.",
+    "Ce trade a été validé par 0 analyste et 14 personnes ivres.",
+    "La gestion du risque a quitté le bâtiment.",
+    "Le graphique te déteste personnellement.",
+  ],
 };
 
 const excuses = {
@@ -533,6 +809,26 @@ const excuses = {
     "Barrida de liquidez. Clásico.",
     "La vela era un actor pagado.",
     "Me hizo front-run el destino.",
+  ],
+  pt: [
+    "Os market makers me caçaram.",
+    "Rompimento falso. Obviamente.",
+    "Minha análise estava certa, o timing falhou.",
+    "As baleias manipularam o gráfico.",
+    "Eu estava cedo, não errado.",
+    "Varredura de liquidez. Clássico.",
+    "A vela era um ator pago.",
+    "Fui front-run pelo destino.",
+  ],
+  fr: [
+    "Les market makers m’ont chassé.",
+    "Fausse cassure. Évidemment.",
+    "Mon analyse était bonne, le timing mauvais.",
+    "Les baleines ont manipulé le graphique.",
+    "J’étais en avance, pas dans l’erreur.",
+    "Prise de liquidité. Classique.",
+    "La bougie était un acteur payé.",
+    "Le destin m’a front-run.",
   ],
 };
 
@@ -580,11 +876,17 @@ function getInitialLang(): Lang {
 
   const savedLang = localStorage.getItem("wtr-lang") as Lang | null;
 
-  if (savedLang === "en" || savedLang === "es") {
+  if (savedLang === "en" || savedLang === "es" || savedLang === "pt" || savedLang === "fr") {
     return savedLang;
   }
 
-  return navigator.language.startsWith("es") ? "es" : "en";
+  const browserLang = navigator.language.toLowerCase();
+
+  if (browserLang.startsWith("es")) return "es";
+  if (browserLang.startsWith("pt")) return "pt";
+  if (browserLang.startsWith("fr")) return "fr";
+
+  return "en";
 }
 
 function getDateKey() {
@@ -661,7 +963,7 @@ export default function Home() {
   const [displayNameInput, setDisplayNameInput] = useState("");
   const [walletSubmitted, setWalletSubmitted] = useState(false);
   const [counters, setCounters] = useState<CounterState>(getInitialCounters);
-  const donationSectionRef = useRef<HTMLDivElement | null>(null);
+  const donationSectionRef = useRef<HTMLElement | null>(null);
   const hallSectionRef = useRef<HTMLElement | null>(null);
   const shareRef = useRef<HTMLDivElement | null>(null);
 
@@ -889,23 +1191,20 @@ Try it: @WorstTraderApp`;
           <BrandLogo />
 
           <div className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-1 flex gap-1 items-center">
-            <button
-              onClick={() => changeLang("en")}
-              className={`px-3 py-2 rounded-xl font-black text-xs sm:text-sm ${
-                lang === "en" ? "bg-white text-black" : "text-zinc-400 hover:bg-zinc-900"
-              }`}
-            >
-              EN
-            </button>
-
-            <button
-              onClick={() => changeLang("es")}
-              className={`px-3 py-2 rounded-xl font-black text-xs sm:text-sm ${
-                lang === "es" ? "bg-white text-black" : "text-zinc-400 hover:bg-zinc-900"
-              }`}
-            >
-              ES
-            </button>
+            {languages.map((language) => (
+              <button
+                className={`px-2.5 py-2 rounded-xl font-black text-xs sm:text-sm ${
+                  lang === language.code
+                    ? "bg-white text-black"
+                    : "text-zinc-400 hover:bg-zinc-900"
+                }`}
+                key={language.code}
+                onClick={() => changeLang(language.code)}
+                type="button"
+              >
+                {language.label}
+              </button>
+            ))}
           </div>
         </header>
 
@@ -1201,59 +1500,55 @@ Try it: @WorstTraderApp`;
   </section>
 )}
 
-        <section className="mt-12">
+        <ResponsiveSection ref={donationSectionRef} title={t.donations}>
           <DonationSection
             copiedDonation={copiedDonation}
-            ref={donationSectionRef}
             onCopyAddress={copyDonationAddress}
             t={t}
           />
-        </section>
+        </ResponsiveSection>
 
-        <LiveDegensSection
-          displayNameInput={displayNameInput}
-          entries={liveEntries}
-          onDisplayNameChange={setDisplayNameInput}
-          onSubmitWallet={submitLiveWallet}
-          onWalletChange={setWalletInput}
-          stats={liveStats}
-          submitted={walletSubmitted}
-          t={t}
-          walletInput={walletInput}
-        />
+        <ResponsiveSection title={t.live}>
+          <LiveDegensSection
+            displayNameInput={displayNameInput}
+            entries={liveEntries}
+            onDisplayNameChange={setDisplayNameInput}
+            onSubmitWallet={submitLiveWallet}
+            onWalletChange={setWalletInput}
+            stats={liveStats}
+            submitted={walletSubmitted}
+            t={t}
+            walletInput={walletInput}
+          />
+        </ResponsiveSection>
 
-        <HallOfShameSection
-          entries={filteredShameEntries}
-          filter={hallFilter}
-          onFilterChange={setHallFilter}
-          ref={hallSectionRef}
-          onSubmitScreenshot={() => setSubmitModalOpen(true)}
-          onToggleVote={toggleVote}
-          t={t}
-          topLiquidations={topLiquidations}
-          votedEntries={votedEntries}
-        />
+        <ResponsiveSection ref={hallSectionRef} title={t.leaderboard}>
+          <HallOfShameSection
+            entries={filteredShameEntries}
+            filter={hallFilter}
+            onFilterChange={setHallFilter}
+            onSubmitScreenshot={() => setSubmitModalOpen(true)}
+            onToggleVote={toggleVote}
+            t={t}
+            topLiquidations={topLiquidations}
+            votedEntries={votedEntries}
+          />
+        </ResponsiveSection>
 
-        <section className="mt-12 border border-zinc-800 rounded-3xl p-5 sm:p-6 bg-zinc-950/90">
-          <h3 className="font-black text-2xl mb-4">{t.roadmap}</h3>
+        <ResponsiveSection title={t.roadmap}>
+          <section className="border border-zinc-800 rounded-3xl p-5 sm:p-6 bg-zinc-950/90">
+            <h3 className="font-black text-2xl mb-4">{t.roadmap}</h3>
 
-          <div className="grid sm:grid-cols-2 gap-3 text-zinc-400 text-sm sm:text-base">
-            <p>✅ Random perps roulette</p>
-            <p>✅ Mobile-first layout</p>
-            <p>✅ English / Spanish selector</p>
-            <p>✅ Browser language detection</p>
-            <p>✅ Share on X</p>
-            <p>✅ Risk modes</p>
-            <p>✅ Shareable PNG + copy image</p>
-            <p>✅ Crypto donation QR wallets</p>
-            <p>✅ OpenGraph / Twitter cards</p>
-            <p>✅ Inverse Guru Mode</p>
-            <p>✅ Hall of Shame mock board</p>
-            <p>✅ Live Degens mock leaderboard</p>
-            <p>🔜 Hall of Shame screenshot uploads</p>
-            <p>🔜 Real Hyperliquid wallet tracking</p>
-          </div>
-        </section>
+            <div className="grid gap-3 text-zinc-400 text-sm sm:grid-cols-2 sm:text-base">
+              <p>✅ {t.roadmapCore}</p>
+              <p>✅ {t.roadmapDonations}</p>
+              <p>✅ {t.roadmapHall}</p>
+              <p>✅ {t.roadmapLive}</p>
+              <p>🔜 {t.roadmapHyperliquid}</p>
+              <p>🔜 {t.roadmapScreenshots}</p>
+            </div>
+          </section>
+        </ResponsiveSection>
 
         <footer className="py-10 text-center">
           <FooterLinks
@@ -1304,6 +1599,34 @@ function CounterCard({ label, value }: { label: string; value: number }) {
         {value.toLocaleString()}
       </p>
     </div>
+  );
+}
+
+function ResponsiveSection({
+  children,
+  ref,
+  title,
+}: {
+  children: React.ReactNode;
+  ref?: React.Ref<HTMLElement>;
+  title: string;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <section className="mt-6 scroll-mt-6 outline-none md:mt-12" ref={ref} tabIndex={-1}>
+      <button
+        className="flex w-full items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950/95 px-4 py-4 text-left font-black text-white md:hidden"
+        onClick={() => setOpen((currentOpen) => !currentOpen)}
+        type="button"
+      >
+        <span>{title}</span>
+        <span className="text-red-300">{open ? "−" : "+"}</span>
+      </button>
+      <div className={`${open ? "mt-4 block" : "hidden"} md:block`}>
+        {children}
+      </div>
+    </section>
   );
 }
 
@@ -1489,7 +1812,7 @@ function LiveDegensSection({
   walletInput: string;
 }) {
   return (
-    <section className="mt-12">
+    <section>
       <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-black uppercase tracking-widest text-red-400">
@@ -1613,7 +1936,6 @@ function HallOfShameSection({
   entries,
   filter,
   onFilterChange,
-  ref,
   onSubmitScreenshot,
   onToggleVote,
   t,
@@ -1623,7 +1945,6 @@ function HallOfShameSection({
   entries: ShameEntry[];
   filter: ShameFilter;
   onFilterChange: (filter: ShameFilter) => void;
-  ref: React.Ref<HTMLElement>;
   onSubmitScreenshot: () => void;
   onToggleVote: (entryId: string) => void;
   t: (typeof text)[Lang];
@@ -1631,7 +1952,7 @@ function HallOfShameSection({
   votedEntries: Record<string, boolean>;
 }) {
   return (
-    <section className="mt-12 scroll-mt-6 outline-none" ref={ref} tabIndex={-1}>
+    <section>
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-black uppercase tracking-widest text-red-400">
@@ -1836,16 +2157,14 @@ function shortenAddress(address: string) {
 function DonationSection({
   copiedDonation,
   onCopyAddress,
-  ref,
   t,
 }: {
   copiedDonation: DonationNetwork | null;
   onCopyAddress: (network: DonationNetwork) => void;
-  ref: React.Ref<HTMLDivElement>;
   t: (typeof text)[Lang];
 }) {
   return (
-    <div className="lg:col-span-1 scroll-mt-6 outline-none" ref={ref} tabIndex={-1}>
+    <div className="lg:col-span-1">
       <div className="mb-4">
         <p className="text-xs font-black uppercase tracking-widest text-red-400">
           {t.donate}
