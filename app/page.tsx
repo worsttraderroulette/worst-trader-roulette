@@ -1,12 +1,20 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { toBlob, toPng } from "html-to-image";
 import { QRCodeSVG } from "qrcode.react";
+import {
+  getLeveragesForAsset,
+  hyperliquidAssets,
+  marketAssets,
+  sectorNotes,
+  tradeTargets,
+  type Lang,
+  type MarketSector,
+  type Mode,
+} from "./market-data";
 
-type Lang = "en" | "es" | "pt" | "fr";
-type Mode = "normal" | "degen" | "speedrun";
 type ModeStyle = {
   border: string;
   text: string;
@@ -16,9 +24,14 @@ type ModeStyle = {
 
 type Trade = {
   coin: string;
+  assetName: string;
+  sector: MarketSector;
   direction: string;
+  hyperliquid: boolean;
   inversed: boolean;
   leverage: string;
+  maxLeverage: number;
+  marketNote: string;
   tp: string;
   sl: string;
   phrase: string;
@@ -31,7 +44,7 @@ type Trade = {
 type CounterState = {
   date: string;
   spinsToday: number;
-  totalLiquidations: number;
+  totalTrades: number;
 };
 
 type DonationNetwork = "solana" | "evm";
@@ -64,16 +77,12 @@ type LiveStat = {
 
 const counterKey = "wtr-counters";
 const liveDegensKey = "wtr-live-degens";
+const emptySubscribe = () => () => undefined;
 
 const donationAddresses: Record<DonationNetwork, string> = {
   solana: "FwytzgRwq8P1UgUkX6PLYaH4XjNVdqMcdWHCUj5p552k",
   evm: "0x8fD4AA2C2FE75b10180BB9cD79680B62a9F0Bef3",
 };
-
-const coins = [
-  "BTC", "ETH", "SOL", "XRP", "DOGE", "WIF", "PEPE", "BNB", "AVAX", "LINK",
-  "SUI", "ARB", "OP", "HYPE", "TIA", "SEI", "INJ", "APT", "NEAR", "FET"
-];
 
 const directions = ["LONG", "SHORT"];
 
@@ -101,7 +110,7 @@ const liveDegenMockEntries: LiveDegenEntry[] = [
     wallet: "0xBEEf00000000000000000000000000000000C0DE",
     pnl: "-$8,904.12",
     liquidations: 9,
-    favoriteLeverage: "x50",
+    favoriteLeverage: "x20",
   },
   {
     id: "mock-wallet-3",
@@ -117,7 +126,7 @@ const liveDegenMockEntries: LiveDegenEntry[] = [
     wallet: "0xDEAD999988887777666655554444333322221111",
     pnl: "-$21,069.69",
     liquidations: 14,
-    favoriteLeverage: "x100",
+    favoriteLeverage: "x40",
   },
   {
     id: "mock-wallet-5",
@@ -148,7 +157,7 @@ const liveStats: LiveStat[] = [
   {
     labelKey: "mostDegenLeverage",
     name: "MaxLevMiguel",
-    value: "x100",
+    value: "x40",
   },
 ];
 
@@ -225,13 +234,13 @@ const modeVisuals: Record<
   Mode,
   {
     icon: string;
-    level: string;
+    level: Record<Lang, string>;
     description: Record<Lang, string>;
   }
 > = {
   normal: {
     icon: "N",
-    level: "x2-x10",
+    level: { en: "x2-x10", es: "x2-x10", pt: "x2-x10", fr: "x2-x10" },
     description: {
       en: "Bad ideas, survivable damage.",
       es: "Malas ideas, daño sobrevivible.",
@@ -241,17 +250,22 @@ const modeVisuals: Record<
   },
   degen: {
     icon: "D",
-    level: "x10-x50",
+    level: { en: "x5-x25", es: "x5-x25", pt: "x5-x25", fr: "x5-x25" },
     description: {
-      en: "Higher leverage. Lower judgment.",
-      es: "Más apalancamiento. Menos juicio.",
-      pt: "Mais alavancagem. Menos juízo.",
-      fr: "Plus de levier. Moins de jugement.",
+      en: "Aggressive, but capped to the asset.",
+      es: "Agresivo, pero limitado al activo.",
+      pt: "Agressivo, mas limitado ao ativo.",
+      fr: "Agressif, mais plafonné selon l’actif.",
     },
   },
   speedrun: {
     icon: "L",
-    level: "x50-max",
+    level: {
+      en: "ASSET MAX",
+      es: "MÁX. ACTIVO",
+      pt: "MÁX. ATIVO",
+      fr: "MAX ACTIF",
+    },
     description: {
       en: "Account deletion any% run.",
       es: "Speedrun any% de borrar cuenta.",
@@ -261,29 +275,11 @@ const modeVisuals: Record<
   },
 };
 
-const config = {
-  normal: {
-    leverages: ["x2", "x3", "x5", "x10"],
-    tps: ["+5%", "+10%", "+15%", "+25%"],
-    sls: ["-3%", "-5%", "-8%", "-10%"],
-  },
-  degen: {
-    leverages: ["x10", "x20", "x25", "x50"],
-    tps: ["+25%", "+50%", "+100%", "Moon or McDonald's"],
-    sls: ["-10%", "-20%", "No SL. Pray mode.", "Liquidation is the SL"],
-  },
-  speedrun: {
-    leverages: ["x50", "x75", "x100", "max leverage"],
-    tps: ["+100%", "+250%", "Retire or get liquidated"],
-    sls: ["No SL", "Full liquidation speedrun", "Close app and hope"],
-  },
-};
-
 const text = {
   en: {
     badge: "NOT FINANCIAL ADVICE",
     title: "Worst Trader Roulette",
-    subtitle: "A parody trading roulette for degens who already ignored every reasonable warning.",
+    subtitle: "A parody trade generator with asset-aware leverage, coherent market context and absolutely no edge.",
     spin: "SPIN",
     mainCta: "SPIN THE DEGEN WHEEL",
     cursed: "Your cursed trade",
@@ -338,6 +334,7 @@ const text = {
     liveEyebrow: "Hyperliquid leaderboard",
     liveNote: "Hyperliquid public wallet tracking coming soon.",
     liveLocalOnly: "Prototype only. Submitted wallets stay in this browser.",
+    walletInvalid: "Enter a valid public 0x wallet address (42 characters).",
     displayName: "Display name",
     walletAddress: "Wallet address",
     submitWallet: "Submit your public wallet",
@@ -376,6 +373,24 @@ const text = {
     how2: "Spin the wheel",
     how3: "Receive financial nonsense",
     how4: "Do whatever you want. It is your liquidation.",
+    hyperliquidOnly: "Hyperliquid perps only",
+    hyperliquidOnlyHelp: "On: only verified, active symbols from Hyperliquid’s main perp DEX.",
+    allMarketsHelp: "Off: the full curated crypto symbol pool, including non-Hyperliquid assets.",
+    marketDesk: "What is inside the wheel",
+    marketEyebrow: "Market desk",
+    marketDeskText: "Symbols are grouped by market narrative, and leverage is capped per asset instead of being invented after the spin.",
+    verifiedMarkets: "Verified HL perps",
+    allSymbols: "Total symbols",
+    symbolsInPool: "symbols in pool",
+    leverageEngine: "Asset-capped leverage",
+    assetMaxShort: "x2 → asset max",
+    venue: "Market universe",
+    hyperliquidPerp: "Hyperliquid perp",
+    multiMarketSymbol: "All-markets symbol",
+    marketContext: "Why this asset matters",
+    verifiedMax: "Verified max",
+    parodyCap: "Roulette cap",
+    dataNote: "Hyperliquid availability and maximum leverage were checked against the public main-DEX metadata endpoint.",
     walletTitle: "Donation wallets",
     walletText: "SOL / ETH / XRP / USDT placeholders ready for later.",
     imageSoon: "Shareable image generator coming soon.",
@@ -384,12 +399,12 @@ const text = {
     footerHall: "Hall of Shame",
     footerDonations: "Donations",
     spinsToday: "Spins today",
-    totalLiquidations: "Total liquidations generated",
+    totalTrades: "Trades generated",
   },
   es: {
     badge: "NO ES CONSEJO FINANCIERO",
     title: "Worst Trader Roulette",
-    subtitle: "Una ruleta trading parodia para degens que ya ignoraron cualquier aviso razonable.",
+    subtitle: "Un generador paródico de trades con apalancamiento por activo, contexto coherente y cero edge.",
     spin: "GIRAR",
     mainCta: "GIRAR LA RULETA DEGEN",
     cursed: "Tu operación maldita",
@@ -407,7 +422,7 @@ const text = {
     copyImage: "Copiar imagen",
     donate: "Donar",
     copiedImage: "Imagen copiada. Pégala en X como póster de desastre.",
-    donations: "Donaciones Crypto",
+    donations: "Donaciones en cripto",
     donationsText:
       "Si esta ruleta te hace ganar dinero de alguna forma, considera alimentar al peor trader vivo.",
     donationsOptional: "Totalmente opcional. Solo para malas decisiones sospechosamente rentables.",
@@ -440,10 +455,11 @@ const text = {
     submitSoonText: "Por ahora esto es solo frontend. La base de datos de la vergüenza sigue cargando baterías emocionales.",
     close: "Cerrar",
     live: "Degens en Directo",
-    liveText: "Vista previa frontend-only de seguimiento de wallets públicas, ranking PnL y desastres.",
-    liveEyebrow: "Leaderboard Hyperliquid",
-    liveNote: "El tracking de wallets públicas de Hyperliquid llegará pronto.",
+    liveText: "Vista previa local del seguimiento de wallets públicas, la clasificación por PnL y sus desastres.",
+    liveEyebrow: "Clasificación de Hyperliquid",
+    liveNote: "El seguimiento real de wallets públicas de Hyperliquid llegará pronto.",
     liveLocalOnly: "Solo prototipo. Las wallets enviadas se quedan en este navegador.",
+    walletInvalid: "Introduce una wallet pública 0x válida (42 caracteres).",
     displayName: "Nombre visible",
     walletAddress: "Dirección de wallet",
     submitWallet: "Enviar wallet pública",
@@ -452,12 +468,12 @@ const text = {
     biggestLoser: "Mayor perdedor",
     mostLiquidated: "Más liquidado",
     mostDegenLeverage: "Mayor apalancamiento degen",
-    rank: "Rank",
+    rank: "Puesto",
     name: "Nombre",
     wallet: "Wallet",
     liquidations: "Liquidaciones",
     favoriteLeverage: "Apalancamiento favorito",
-    roadmap: "Roadmap",
+    roadmap: "Hoja de ruta",
     roadmapCore: "Ruleta + herramientas para compartir",
     roadmapDonations: "Donaciones + QR",
     roadmapHall: "Prototipo del Muro de la Vergüenza",
@@ -482,6 +498,24 @@ const text = {
     how2: "Gira la ruleta",
     how3: "Recibe basura financiera",
     how4: "Haz lo que quieras. Es tu liquidación.",
+    hyperliquidOnly: "Solo perps de Hyperliquid",
+    hyperliquidOnlyHelp: "Activado: solo símbolos activos y verificados del DEX principal de perps de Hyperliquid.",
+    allMarketsHelp: "Desactivado: todo el pool crypto seleccionado, incluidos activos fuera de Hyperliquid.",
+    marketDesk: "Qué hay dentro de la ruleta",
+    marketEyebrow: "Mesa de mercados",
+    marketDeskText: "Los símbolos se agrupan por narrativa y el apalancamiento se limita por activo en vez de inventarse después del giro.",
+    verifiedMarkets: "Perps HL verificados",
+    allSymbols: "Símbolos totales",
+    symbolsInPool: "símbolos en el pool",
+    leverageEngine: "Apalancamiento limitado por activo",
+    assetMaxShort: "x2 → máximo del activo",
+    venue: "Universo de mercado",
+    hyperliquidPerp: "Perp de Hyperliquid",
+    multiMarketSymbol: "Símbolo de todos los mercados",
+    marketContext: "Por qué importa este activo",
+    verifiedMax: "Máximo verificado",
+    parodyCap: "Límite de la ruleta",
+    dataNote: "La disponibilidad y el apalancamiento máximo de Hyperliquid se comprobaron contra los metadatos públicos de su DEX principal.",
     walletTitle: "Wallets de donación",
     walletText: "Preparado para meter SOL / ETH / XRP / USDT más adelante.",
     imageSoon: "Generador de imagen compartible próximamente.",
@@ -490,12 +524,12 @@ const text = {
     footerHall: "Muro de la Vergüenza",
     footerDonations: "Donaciones",
     spinsToday: "Giros hoy",
-    totalLiquidations: "Liquidaciones generadas",
+    totalTrades: "Trades generados",
   },
   pt: {
     badge: "NÃO É CONSELHO FINANCEIRO",
     title: "Worst Trader Roulette",
-    subtitle: "Uma roleta de trading paródica para degens que já ignoraram qualquer aviso sensato.",
+    subtitle: "Um gerador paródico de trades com alavancagem por ativo, contexto coerente e zero edge.",
     spin: "GIRAR",
     mainCta: "GIRAR A ROLETA DEGEN",
     cursed: "Sua operação amaldiçoada",
@@ -546,10 +580,11 @@ const text = {
     submitSoonText: "Por enquanto é tudo frontend. O banco da vergonha ainda está carregando as baterias emocionais.",
     close: "Fechar",
     live: "Degens ao Vivo",
-    liveText: "Preview frontend-only de wallets públicas, ranking PnL e desastres.",
+    liveText: "Prévia local de wallets públicas, classificação por PnL e desastres.",
     liveEyebrow: "Leaderboard Hyperliquid",
     liveNote: "Tracking de wallets públicas da Hyperliquid em breve.",
     liveLocalOnly: "Protótipo apenas. As wallets enviadas ficam neste navegador.",
+    walletInvalid: "Insira uma wallet pública 0x válida (42 caracteres).",
     displayName: "Nome público",
     walletAddress: "Endereço da wallet",
     submitWallet: "Enviar wallet pública",
@@ -558,7 +593,7 @@ const text = {
     biggestLoser: "Maior perdedor",
     mostLiquidated: "Mais liquidado",
     mostDegenLeverage: "Maior alavancagem degen",
-    rank: "Rank",
+    rank: "Posição",
     name: "Nome",
     wallet: "Wallet",
     liquidations: "Liquidações",
@@ -588,6 +623,24 @@ const text = {
     how2: "Gire a roleta",
     how3: "Receba absurdo financeiro",
     how4: "Faça o que quiser. A liquidação é sua.",
+    hyperliquidOnly: "Só perps da Hyperliquid",
+    hyperliquidOnlyHelp: "Ativado: apenas símbolos ativos e verificados do DEX principal de perps da Hyperliquid.",
+    allMarketsHelp: "Desativado: todo o pool cripto selecionado, incluindo ativos fora da Hyperliquid.",
+    marketDesk: "O que existe dentro da roleta",
+    marketEyebrow: "Mesa de mercados",
+    marketDeskText: "Os símbolos são agrupados por narrativa e a alavancagem é limitada por ativo em vez de inventada depois do giro.",
+    verifiedMarkets: "Perps HL verificados",
+    allSymbols: "Símbolos totais",
+    symbolsInPool: "símbolos no pool",
+    leverageEngine: "Alavancagem limitada por ativo",
+    assetMaxShort: "x2 → máximo do ativo",
+    venue: "Universo de mercado",
+    hyperliquidPerp: "Perp da Hyperliquid",
+    multiMarketSymbol: "Símbolo de todos os mercados",
+    marketContext: "Por que este ativo importa",
+    verifiedMax: "Máximo verificado",
+    parodyCap: "Limite da roleta",
+    dataNote: "A disponibilidade e a alavancagem máxima da Hyperliquid foram conferidas nos metadados públicos do DEX principal.",
     walletTitle: "Wallets de doação",
     walletText: "SOL / ETH / XRP / USDT preparados para depois.",
     imageSoon: "Gerador de imagem compartilhável em breve.",
@@ -596,12 +649,12 @@ const text = {
     footerHall: "Hall da Vergonha",
     footerDonations: "Doações",
     spinsToday: "Giros hoje",
-    totalLiquidations: "Liquidações geradas",
+    totalTrades: "Trades gerados",
   },
   fr: {
     badge: "PAS UN CONSEIL FINANCIER",
     title: "Worst Trader Roulette",
-    subtitle: "Une roulette de trading parodique pour degens qui ont déjà ignoré tous les avertissements raisonnables.",
+    subtitle: "Un générateur parodique de trades avec levier par actif, contexte cohérent et zéro edge.",
     spin: "TOURNER",
     mainCta: "LANCER LA ROULETTE DEGEN",
     cursed: "Ton trade maudit",
@@ -652,10 +705,11 @@ const text = {
     submitSoonText: "Pour l’instant, tout est frontend-only. La base de la honte recharge encore ses batteries émotionnelles.",
     close: "Fermer",
     live: "Degens en Direct",
-    liveText: "Aperçu frontend-only du suivi de wallets publics, du classement PnL et des désastres.",
+    liveText: "Aperçu local du suivi des wallets publics, du classement PnL et des désastres.",
     liveEyebrow: "Leaderboard Hyperliquid",
     liveNote: "Le suivi des wallets publics Hyperliquid arrive bientôt.",
     liveLocalOnly: "Prototype uniquement. Les wallets envoyés restent dans ce navigateur.",
+    walletInvalid: "Saisis une adresse publique 0x valide (42 caractères).",
     displayName: "Nom public",
     walletAddress: "Adresse du wallet",
     submitWallet: "Envoyer ton wallet public",
@@ -694,6 +748,24 @@ const text = {
     how2: "Lance la roulette",
     how3: "Reçois du nonsense financier",
     how4: "Fais ce que tu veux. C’est ta liquidation.",
+    hyperliquidOnly: "Perps Hyperliquid uniquement",
+    hyperliquidOnlyHelp: "Activé : uniquement les symboles actifs et vérifiés du DEX principal de perps Hyperliquid.",
+    allMarketsHelp: "Désactivé : tout le pool crypto sélectionné, y compris les actifs hors Hyperliquid.",
+    marketDesk: "Ce que contient la roulette",
+    marketEyebrow: "Table des marchés",
+    marketDeskText: "Les symboles sont regroupés par narratif et le levier est plafonné par actif au lieu d’être inventé après le tirage.",
+    verifiedMarkets: "Perps HL vérifiés",
+    allSymbols: "Total des symboles",
+    symbolsInPool: "symboles dans le pool",
+    leverageEngine: "Levier plafonné par actif",
+    assetMaxShort: "x2 → maximum de l’actif",
+    venue: "Univers de marché",
+    hyperliquidPerp: "Perp Hyperliquid",
+    multiMarketSymbol: "Symbole tous marchés",
+    marketContext: "Pourquoi cet actif compte",
+    verifiedMax: "Maximum vérifié",
+    parodyCap: "Plafond de la roulette",
+    dataNote: "La disponibilité et le levier maximum Hyperliquid ont été vérifiés via les métadonnées publiques de son DEX principal.",
     walletTitle: "Wallets de don",
     walletText: "SOL / ETH / XRP / USDT prêts pour plus tard.",
     imageSoon: "Générateur d’image partageable bientôt disponible.",
@@ -702,7 +774,7 @@ const text = {
     footerHall: "Hall de la Honte",
     footerDonations: "Dons",
     spinsToday: "Tours aujourd’hui",
-    totalLiquidations: "Liquidations générées",
+    totalTrades: "Trades générés",
   },
 };
 
@@ -893,41 +965,47 @@ function getDateKey() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function getInitialCounters(): CounterState {
+function isValidPublicWallet(address: string) {
+  return /^0x[a-fA-F0-9]{40}$/.test(address.trim());
+}
+
+function getCountersSnapshot() {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem(counterKey) ?? "";
+}
+
+function parseCountersSnapshot(snapshot: string): CounterState {
   const today = getDateKey();
 
-  if (typeof window === "undefined") {
-    return { date: today, spinsToday: 0, totalLiquidations: 0 };
-  }
-
-  const savedCounters = localStorage.getItem(counterKey);
-
-  if (!savedCounters) {
-    return { date: today, spinsToday: 0, totalLiquidations: 0 };
+  if (!snapshot) {
+    return { date: today, spinsToday: 0, totalTrades: 0 };
   }
 
   try {
-    const parsed = JSON.parse(savedCounters) as Partial<CounterState>;
+    const parsed = JSON.parse(snapshot) as Partial<CounterState> & {
+      totalLiquidations?: number;
+    };
 
     return {
       date: today,
       spinsToday: parsed.date === today ? parsed.spinsToday ?? 0 : 0,
-      totalLiquidations: parsed.totalLiquidations ?? 0,
+      totalTrades: parsed.totalTrades ?? parsed.totalLiquidations ?? 0,
     };
   } catch {
-    return { date: today, spinsToday: 0, totalLiquidations: 0 };
+    return { date: today, spinsToday: 0, totalTrades: 0 };
   }
 }
 
-function getInitialLiveSubmissions(): LiveDegenEntry[] {
-  if (typeof window === "undefined") return [];
+function getLiveSubmissionsSnapshot() {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem(liveDegensKey) ?? "";
+}
 
-  const savedEntries = localStorage.getItem(liveDegensKey);
-
-  if (!savedEntries) return [];
+function parseLiveSubmissionsSnapshot(snapshot: string): LiveDegenEntry[] {
+  if (!snapshot) return [];
 
   try {
-    const parsed = JSON.parse(savedEntries);
+    const parsed = JSON.parse(snapshot);
 
     if (!Array.isArray(parsed)) return [];
 
@@ -947,7 +1025,13 @@ function getInitialLiveSubmissions(): LiveDegenEntry[] {
 }
 
 export default function Home() {
-  const [lang, setLang] = useState<Lang>(getInitialLang);
+  const storedLang = useSyncExternalStore<Lang>(
+    emptySubscribe,
+    getInitialLang,
+    () => "en"
+  );
+  const [langOverride, setLangOverride] = useState<Lang | null>(null);
+  const lang = langOverride ?? storedLang;
   const [mode, setMode] = useState<Mode>("degen");
   const [trade, setTrade] = useState<Trade | null>(null);
   const [copied, setCopied] = useState(false);
@@ -956,25 +1040,64 @@ export default function Home() {
   const [hallFilter, setHallFilter] = useState<ShameFilter>("all");
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [votedEntries, setVotedEntries] = useState<Record<string, boolean>>({});
-  const [liveSubmissions, setLiveSubmissions] = useState<LiveDegenEntry[]>(
-    getInitialLiveSubmissions
+  const liveSubmissionsSnapshot = useSyncExternalStore(
+    emptySubscribe,
+    getLiveSubmissionsSnapshot,
+    () => ""
   );
+  const storedLiveSubmissions = useMemo(
+    () => parseLiveSubmissionsSnapshot(liveSubmissionsSnapshot),
+    [liveSubmissionsSnapshot]
+  );
+  const [liveSubmissionsOverride, setLiveSubmissionsOverride] = useState<
+    LiveDegenEntry[] | null
+  >(null);
+  const liveSubmissions = liveSubmissionsOverride ?? storedLiveSubmissions;
   const [walletInput, setWalletInput] = useState("");
   const [displayNameInput, setDisplayNameInput] = useState("");
   const [walletSubmitted, setWalletSubmitted] = useState(false);
-  const [counters, setCounters] = useState<CounterState>(getInitialCounters);
+  const [hyperliquidOnly, setHyperliquidOnly] = useState(true);
+  const countersSnapshot = useSyncExternalStore(
+    emptySubscribe,
+    getCountersSnapshot,
+    () => ""
+  );
+  const storedCounters = useMemo(
+    () => parseCountersSnapshot(countersSnapshot),
+    [countersSnapshot]
+  );
+  const [countersOverride, setCountersOverride] = useState<CounterState | null>(null);
+  const counters = countersOverride ?? storedCounters;
   const donationSectionRef = useRef<HTMLElement | null>(null);
   const hallSectionRef = useRef<HTMLElement | null>(null);
   const shareRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   function changeLang(newLang: Lang) {
-    setLang(newLang);
+    setLangOverride(newLang);
+    setTrade((currentTrade) =>
+      currentTrade
+        ? {
+            ...currentTrade,
+            excuse: randomItem(excuses[newLang]),
+            marketNote: `${currentTrade.assetName}: ${sectorNotes[newLang][currentTrade.sector]}.`,
+            phrase: randomItem(phrases[newLang]),
+          }
+        : currentTrade
+    );
     localStorage.setItem("wtr-lang", newLang);
   }
 
   const t = text[lang];
 
   const modeStyles = useMemo(() => getModeStyles(mode), [mode]);
+  const tradeStyles = useMemo(
+    () => getModeStyles(trade?.mode ?? mode),
+    [mode, trade?.mode]
+  );
   const filteredShameEntries = useMemo(() => {
     if (hallFilter === "winners") {
       return shameEntries.filter((entry) => entry.result === "WIN");
@@ -1009,18 +1132,25 @@ export default function Home() {
   }
 
   function spin() {
-    const modeConfig = config[mode];
+    const marketPool = hyperliquidOnly ? hyperliquidAssets : marketAssets;
+    const asset = randomItem(marketPool);
+    const targetConfig = tradeTargets[lang][mode];
 
     setCopied(false);
     setImageCopied(false);
     setCopiedDonation(null);
     setTrade({
-      coin: randomItem(coins),
+      coin: asset.symbol,
+      assetName: asset.name,
+      sector: asset.sector,
       direction: randomItem(directions),
+      hyperliquid: asset.hyperliquid,
       inversed: false,
-      leverage: randomItem(modeConfig.leverages),
-      tp: randomItem(modeConfig.tps),
-      sl: randomItem(modeConfig.sls),
+      leverage: randomItem(getLeveragesForAsset(mode, asset.maxLeverage)),
+      maxLeverage: asset.maxLeverage,
+      marketNote: `${asset.name}: ${sectorNotes[lang][asset.sector]}.`,
+      tp: randomItem(targetConfig.tps),
+      sl: randomItem(targetConfig.sls),
       phrase: randomItem(phrases[lang]),
       excuse: randomItem(excuses[lang]),
       confidence: Math.floor(Math.random() * 100) + 1,
@@ -1028,19 +1158,16 @@ export default function Home() {
       mode,
     });
 
-    setCounters((currentCounters) => {
-      const today = getDateKey();
-      const spinsToday = currentCounters.date === today ? currentCounters.spinsToday : 0;
-      const nextCounters = {
-        date: today,
-        spinsToday: spinsToday + 1,
-        totalLiquidations: currentCounters.totalLiquidations + 1,
-      };
+    const today = getDateKey();
+    const spinsToday = counters.date === today ? counters.spinsToday : 0;
+    const nextCounters = {
+      date: today,
+      spinsToday: spinsToday + 1,
+      totalTrades: counters.totalTrades + 1,
+    };
 
-      localStorage.setItem(counterKey, JSON.stringify(nextCounters));
-
-      return nextCounters;
-    });
+    localStorage.setItem(counterKey, JSON.stringify(nextCounters));
+    setCountersOverride(nextCounters);
   }
 
   function setInverseMode(inversed: boolean) {
@@ -1058,12 +1185,14 @@ export default function Home() {
 
 ${displayDirection(trade)} ${trade.coin} ${trade.leverage}
 
-Mode: ${modeLabel(trade.mode)}
-Guru Mode: ${trade.inversed ? t.inversed : t.original}
-TP: ${trade.tp}
-SL: ${trade.sl}
-Confidence: ${trade.confidence}%
-Pain level: ${trade.painLevel}%
+${t.mode}: ${modeLabel(trade.mode)}
+${t.venue}: ${trade.hyperliquid ? t.hyperliquidPerp : t.multiMarketSymbol}
+${t.inverseMode}: ${trade.inversed ? t.inversed : t.original}
+${t.tp}: ${trade.tp}
+${t.sl}: ${trade.sl}
+${t.confidence}: ${trade.confidence}%
+${t.pain}: ${trade.painLevel}%
+${t.marketContext}: ${trade.marketNote}
 
 "${trade.phrase}"
 
@@ -1156,7 +1285,7 @@ Try it: @WorstTraderApp`;
     const trimmedName = displayNameInput.trim();
     const trimmedWallet = walletInput.trim();
 
-    if (!trimmedName || !trimmedWallet) return;
+    if (!trimmedName || !isValidPublicWallet(trimmedWallet)) return;
 
     const nextEntry: LiveDegenEntry = {
       id: `local-${Date.now()}`,
@@ -1167,11 +1296,9 @@ Try it: @WorstTraderApp`;
       favoriteLeverage: "x10",
     };
 
-    setLiveSubmissions((currentEntries) => {
-      const nextEntries = [...currentEntries, nextEntry];
-      localStorage.setItem(liveDegensKey, JSON.stringify(nextEntries));
-      return nextEntries;
-    });
+    const nextEntries = [...liveSubmissions, nextEntry];
+    localStorage.setItem(liveDegensKey, JSON.stringify(nextEntries));
+    setLiveSubmissionsOverride(nextEntries);
 
     setDisplayNameInput("");
     setWalletInput("");
@@ -1183,10 +1310,10 @@ Try it: @WorstTraderApp`;
     : "#";
 
   return (
-    <main className="min-h-screen bg-black text-white overflow-hidden">
-      <div className="fixed inset-0 -z-10 bg-[radial-gradient(circle_at_top,rgba(239,68,68,0.22),transparent_35%),radial-gradient(circle_at_bottom_right,rgba(168,85,247,0.16),transparent_35%)]" />
+    <main className="relative min-h-screen overflow-hidden bg-[#070708] text-white">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(239,68,68,0.2),transparent_32%),radial-gradient(circle_at_85%_45%,rgba(168,85,247,0.12),transparent_28%)]" />
 
-      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-5 sm:py-8">
+      <section className="relative mx-auto max-w-6xl px-4 sm:px-6 py-5 sm:py-8">
         <header className="flex items-center justify-between gap-3 mb-8">
           <BrandLogo />
 
@@ -1258,7 +1385,7 @@ Try it: @WorstTraderApp`;
                     <span className="relative flex items-start justify-between gap-3">
                       <span>
                         <span className={`block text-xs font-black tracking-widest ${optionStyles.text}`}>
-                          {visual.level}
+                          {visual.level[lang]}
                         </span>
                         <span className="mt-2 block text-lg font-black text-white">
                           {modeLabel(modeOption)}
@@ -1293,12 +1420,35 @@ Try it: @WorstTraderApp`;
               })}
             </div>
 
-            <button
-              onClick={spin}
-              className={`w-full lg:w-64 text-white font-black text-lg sm:text-xl px-8 py-4 rounded-2xl shadow-2xl ${modeStyles.glow} transition active:scale-95 bg-gradient-to-r border ${modeStyles.bg} ${modeStyles.border}`}
-            >
-              {t.mainCta}
-            </button>
+            <div className="flex w-full flex-col gap-3 lg:w-64">
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-900/80 bg-emerald-950/25 p-4 text-left transition hover:border-emerald-600">
+                <input
+                  checked={hyperliquidOnly}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-500"
+                  onChange={(event) => setHyperliquidOnly(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>
+                  <span className="block text-sm font-black text-emerald-200">
+                    {t.hyperliquidOnly}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-zinc-500">
+                    {hyperliquidOnly ? t.hyperliquidOnlyHelp : t.allMarketsHelp}
+                  </span>
+                </span>
+              </label>
+
+              <button
+                onClick={spin}
+                className={`min-h-24 w-full flex-1 rounded-2xl border bg-gradient-to-r px-8 py-4 text-lg font-black text-white shadow-2xl transition hover:brightness-110 active:scale-95 sm:text-xl ${modeStyles.glow} ${modeStyles.bg} ${modeStyles.border}`}
+                type="button"
+              >
+                {t.mainCta}
+                <span className="mt-2 block text-xs font-bold opacity-75">
+                  {hyperliquidOnly ? hyperliquidAssets.length : marketAssets.length} {t.symbolsInPool}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-2xl mx-auto text-xs sm:text-sm text-zinc-500">
@@ -1310,20 +1460,45 @@ Try it: @WorstTraderApp`;
 
           <div className="grid grid-cols-2 gap-3 max-w-2xl mx-auto mt-5 text-left">
             <CounterCard label={t.spinsToday} value={counters.spinsToday} />
-            <CounterCard label={t.totalLiquidations} value={counters.totalLiquidations} />
+            <CounterCard label={t.totalTrades} value={counters.totalTrades} />
           </div>
+
+          <section className="mx-auto mt-5 max-w-4xl rounded-3xl border border-zinc-800 bg-zinc-950/75 p-5 text-left sm:p-6">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-red-400">{t.marketEyebrow}</p>
+                <h2 className="mt-2 text-2xl font-black">{t.marketDesk}</h2>
+              </div>
+              <p className="max-w-xl text-sm leading-relaxed text-zinc-400">{t.marketDeskText}</p>
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+              <MarketDeskStat label={t.verifiedMarkets} value={String(hyperliquidAssets.length)} />
+              <MarketDeskStat label={t.allSymbols} value={String(marketAssets.length)} />
+              <MarketDeskStat label={t.leverageEngine} value={t.assetMaxShort} />
+            </div>
+            <p className="mt-4 text-xs leading-relaxed text-zinc-600">{t.dataNote}</p>
+          </section>
         </section>
 
         {trade && (
   <section className="mt-10 max-w-2xl mx-auto">
     <div
-      className={`w-full border ${modeStyles.border} rounded-3xl p-5 sm:p-8 bg-zinc-950 shadow-2xl ${modeStyles.glow} overflow-hidden`}
+      className={`w-full border ${tradeStyles.border} rounded-3xl p-5 sm:p-8 bg-zinc-950 shadow-2xl ${tradeStyles.glow} overflow-hidden`}
     >
       <div className="mb-6 flex justify-center">
         <BrandLogo compact />
       </div>
 
       <p className="text-zinc-400 text-center mb-3 text-sm sm:text-base">{t.cursed}</p>
+
+      <div className="mb-4 flex flex-wrap justify-center gap-2">
+        <span className={`rounded-full border px-3 py-1.5 text-xs font-black uppercase tracking-wider ${trade.hyperliquid ? "border-emerald-700 bg-emerald-950/50 text-emerald-200" : "border-sky-700 bg-sky-950/50 text-sky-200"}`}>
+          {trade.hyperliquid ? t.hyperliquidPerp : t.multiMarketSymbol}
+        </span>
+        <span className="rounded-full border border-zinc-700 bg-black/70 px-3 py-1.5 text-xs font-bold text-zinc-300">
+          {trade.assetName}
+        </span>
+      </div>
 
       {trade.inversed && (
         <p className="mx-auto mb-3 w-fit rounded-full border border-fuchsia-500 bg-fuchsia-950/50 px-4 py-2 text-xs font-black tracking-widest text-fuchsia-200">
@@ -1342,7 +1517,14 @@ Try it: @WorstTraderApp`;
       <div className="grid grid-cols-2 gap-3 sm:gap-4 text-sm sm:text-lg">
         <div className="bg-black rounded-2xl p-4 border border-zinc-800">
           <p className="text-zinc-500 text-xs mb-1">{t.mode}</p>
-          <b className={modeStyles.text}>{modeLabel(trade.mode)}</b>
+          <b className={tradeStyles.text}>{modeLabel(trade.mode)}</b>
+        </div>
+
+        <div className="bg-black rounded-2xl p-4 border border-zinc-800">
+          <p className="text-zinc-500 text-xs mb-1">
+            {trade.hyperliquid ? t.verifiedMax : t.parodyCap}
+          </p>
+          <b>x{trade.maxLeverage}</b>
         </div>
 
         <div className="bg-black rounded-2xl p-4 border border-zinc-800">
@@ -1364,12 +1546,19 @@ Try it: @WorstTraderApp`;
           <p className="text-zinc-500 text-xs mb-1">{t.pain}</p>
           <div className="h-3 bg-zinc-900 rounded-full overflow-hidden">
             <div
-              className={`h-full bg-gradient-to-r ${modeStyles.bg}`}
+              className={`h-full bg-gradient-to-r ${tradeStyles.bg}`}
               style={{ width: `${trade.painLevel}%` }}
             />
           </div>
           <p className="text-right text-xs text-zinc-500 mt-1">{trade.painLevel}%</p>
         </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-zinc-800 bg-black/70 p-4 text-left">
+        <p className="text-xs font-black uppercase tracking-widest text-zinc-500">
+          {t.marketContext}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-zinc-300">{trade.marketNote}</p>
       </div>
 
       <p className="mt-8 italic text-zinc-300 text-center text-base sm:text-lg">
@@ -1479,7 +1668,7 @@ Try it: @WorstTraderApp`;
       <ShareImageCard
         counters={counters}
         modeLabel={modeLabel(trade.mode)}
-        modeStyles={modeStyles}
+        modeStyles={tradeStyles}
         ref={shareRef}
         t={t}
         trade={trade}
@@ -1519,6 +1708,7 @@ Try it: @WorstTraderApp`;
             submitted={walletSubmitted}
             t={t}
             walletInput={walletInput}
+            walletValid={isValidPublicWallet(walletInput)}
           />
         </ResponsiveSection>
 
@@ -1598,6 +1788,15 @@ function CounterCard({ label, value }: { label: string; value: number }) {
       <p className="mt-2 text-3xl font-black text-white tabular-nums">
         {value.toLocaleString()}
       </p>
+    </div>
+  );
+}
+
+function MarketDeskStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-zinc-800 bg-black/70 p-4">
+      <p className="text-xs font-black uppercase tracking-widest text-zinc-500">{label}</p>
+      <p className="mt-2 text-xl font-black text-white">{value}</p>
     </div>
   );
 }
@@ -1733,6 +1932,9 @@ const ShareImageCard = function ShareImageCard({
           <p className="text-3xl font-black uppercase tracking-widest text-red-400">
             {t.cursed}
           </p>
+          <p className={`mt-4 w-fit rounded-2xl border px-5 py-3 text-xl font-black ${trade.hyperliquid ? "border-emerald-600 bg-emerald-950/50 text-emerald-200" : "border-sky-600 bg-sky-950/50 text-sky-200"}`}>
+            {trade.hyperliquid ? t.hyperliquidPerp : t.multiMarketSymbol} · {trade.assetName}
+          </p>
           {trade.inversed && (
             <p className="mt-4 w-fit rounded-2xl border border-fuchsia-500 bg-fuchsia-950/60 px-5 py-3 text-2xl font-black text-fuchsia-100">
               {t.inversed}
@@ -1749,12 +1951,16 @@ const ShareImageCard = function ShareImageCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-5 gap-4">
+        <div className="grid grid-cols-6 gap-4">
           <ShareStat label={t.tp} value={trade.tp} />
           <ShareStat label={t.sl} value={trade.sl} />
           <ShareStat label={t.confidence} value={`${trade.confidence}%`} />
+          <ShareStat
+            label={trade.hyperliquid ? t.verifiedMax : t.parodyCap}
+            value={`x${trade.maxLeverage}`}
+          />
           <ShareStat label={t.spinsToday} value={counters.spinsToday.toLocaleString()} />
-          <ShareStat label={t.totalLiquidations} value={counters.totalLiquidations.toLocaleString()} />
+          <ShareStat label={t.totalTrades} value={counters.totalTrades.toLocaleString()} />
         </div>
 
         <div>
@@ -1800,6 +2006,7 @@ function LiveDegensSection({
   submitted,
   t,
   walletInput,
+  walletValid,
 }: {
   displayNameInput: string;
   entries: LiveDegenEntry[];
@@ -1810,6 +2017,7 @@ function LiveDegensSection({
   submitted: boolean;
   t: (typeof text)[Lang];
   walletInput: string;
+  walletValid: boolean;
 }) {
   return (
     <section>
@@ -1839,21 +2047,31 @@ function LiveDegensSection({
           <label className="block">
             <span className="sr-only">{t.walletAddress}</span>
             <input
+              aria-invalid={walletInput.length > 0 && !walletValid}
+              autoCapitalize="none"
+              autoCorrect="off"
               className="w-full rounded-xl border border-zinc-800 bg-black px-4 py-3 text-sm font-bold text-white outline-none transition placeholder:text-zinc-600 focus:border-red-500"
+              maxLength={42}
               onChange={(event) => onWalletChange(event.target.value)}
+              pattern="0x[a-fA-F0-9]{40}"
               placeholder={t.walletAddress}
+              spellCheck={false}
               value={walletInput}
             />
           </label>
           <button
             className="rounded-xl bg-white px-5 py-3 text-sm font-black text-black transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
-            disabled={!displayNameInput.trim() || !walletInput.trim()}
+            disabled={!displayNameInput.trim() || !walletValid}
             type="submit"
           >
             {t.submitWallet}
           </button>
           <p className="text-xs font-bold text-zinc-600 sm:col-span-3">
-            {submitted ? t.walletSaved : t.liveLocalOnly}
+            {walletInput && !walletValid
+              ? t.walletInvalid
+              : submitted
+                ? t.walletSaved
+                : t.liveLocalOnly}
           </p>
         </form>
       </div>
